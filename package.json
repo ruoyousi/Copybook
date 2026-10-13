@@ -22,6 +22,7 @@
     "@rollup/rollup-win32-x64-msvc": "^4.64.5",
     "@tailwindcss/vite": "^4.1.14",
     "@tauri-apps/cli": "^2.9.4",
+    "@tauri-apps/cli-win32-x64-msvc": "^2.12.2",
     "@vitejs/plugin-vue": "^6.0.1",
     "cnchar": "^3.2.6",
     "cnchar-order": "^3.2.6",

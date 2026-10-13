@@ -21,6 +21,7 @@ const PT_PER_MM: f32 = 72.0 / 25.4;
 /* ------------------------------------------------------------------ */
 
 #[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct Payload {
     pub path: String,
     pub pages: Vec<Vec<Op>>,
@@ -299,7 +300,19 @@ fn parse_svg_path(d: &str) -> Vec<(char, Vec<f32>)> {
 /* ------------------------------------------------------------------ */
 
 struct Obj {
+    /// 普通对象：字典体；流对象：`<< /Length N >>`（由 assemble 自动生成）
     body: String,
+    /// Some(数据) 时按 `stream ... endstream` 输出（内容流等）
+    stream: Option<String>,
+}
+
+impl Obj {
+    fn dict(body: impl Into<String>) -> Self {
+        Obj { body: body.into(), stream: None }
+    }
+    fn content(data: String) -> Self {
+        Obj { body: String::new(), stream: Some(data) }
+    }
 }
 
 pub fn render_pdf(payload: &Payload) -> Result<Vec<u8>, String> {
@@ -335,8 +348,8 @@ pub fn render_pdf(payload: &Payload) -> Result<Vec<u8>, String> {
     let n_pages = payload.pages.len();
     let mut objs: Vec<Obj> = Vec::new();
     // obj 1: catalog, obj 2: pages（占位，最后填 kids）
-    objs.push(Obj { body: String::new() });
-    objs.push(Obj { body: String::new() });
+    objs.push(Obj::dict(String::new()));
+    objs.push(Obj::dict(String::new()));
 
     for page in &payload.pages {
         let mut cs = String::new();
@@ -374,17 +387,16 @@ pub fn render_pdf(payload: &Payload) -> Result<Vec<u8>, String> {
             }
         }
         // page 对象与内容流
-        let page_idx = objs.len(); // 1-based obj number
-        objs.push(Obj { body: String::new() }); // page（占位）
-        objs.push(Obj { body: cs }); // content
-        let _ = page_idx;
+        objs.push(Obj::dict(String::new())); // page（占位）
+        objs.push(Obj::content(cs)); // content stream
     }
 
     // ExtGState 对象
     for &o in &opacities {
-        objs.push(Obj {
-            body: format!("<< /Type /ExtGState /ca {:.2} /CA {:.2} >>", o, o),
-        });
+        objs.push(Obj::dict(format!(
+            "<< /Type /ExtGState /ca {:.2} /CA {:.2} >>",
+            o, o
+        )));
     }
 
     // 填充 page 对象（kids: obj 3,5,7...；content: 4,6,8...）
@@ -591,7 +603,24 @@ fn assemble(objs: Vec<Obj>) -> Result<Vec<u8>, String> {
     let mut offsets = Vec::with_capacity(objs.len() + 1);
     for (i, obj) in objs.iter().enumerate() {
         offsets.push(out.len() as u32);
-        out.extend_from_slice(format!("{} 0 obj\n{}\nendobj\n", i + 1, obj.body).as_bytes());
+        match &obj.stream {
+            None => {
+                out.extend_from_slice(format!("{} 0 obj\n{}\nendobj\n", i + 1, obj.body).as_bytes());
+            }
+            Some(data) => {
+                // 内容流：/Length 必须等于 stream 数据的精确字节数
+                out.extend_from_slice(
+                    format!(
+                        "{} 0 obj\n<< /Length {} >>\nstream\n",
+                        i + 1,
+                        data.as_bytes().len()
+                    )
+                    .as_bytes(),
+                );
+                out.extend_from_slice(data.as_bytes());
+                out.extend_from_slice(b"\nendstream\nendobj\n");
+            }
+        }
     }
     let xref_pos = out.len() as u32;
     let count = objs.len() + 1;
@@ -643,4 +672,101 @@ fn export_sync(app: tauri::AppHandle, payload: Payload) -> Result<Option<String>
     let bytes = render_pdf(&payload)?;
     std::fs::write(&path, &bytes).map_err(|e| format!("写入 PDF 失败：{e}"))?;
     Ok(Some(path.to_string_lossy().into_owned()))
+}
+
+/* ------------------------------------------------------------------ */
+/* 测试：锁住前后端报文契约                                              */
+/* ------------------------------------------------------------------ */
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// 与前端 `src/lib/export.ts` 的 `PdfPayload` / `PdfOp` 完全一致的报文。
+    /// 前端一律 camelCase；Rust 侧靠 `#[serde(rename_all = "camelCase")]` 对齐。
+    /// 一旦两边字段名不一致，下面的测试会立即失败（曾因缺 rename 导致导出报
+    /// "missing field `width_mm`"）。
+    const FRONTEND_JSON: &str = r##"{
+      "path": "字帖_春天.pdf",
+      "widthMm": 210.0,
+      "heightMm": 297.0,
+      "pages": [
+        [
+          { "t": "line", "x1": 20, "y1": 20, "x2": 60, "y2": 20, "color": "#cccccc", "w": 0.28 },
+          { "t": "line", "x1": 20, "y1": 20, "x2": 60, "y2": 60, "color": "#cccccc", "w": 0.15, "dash": [1.1, 0.8] },
+          { "t": "char", "ch": "春", "cx": 40, "cy": 40, "em": 32, "color": "#111111", "opacity": 1 },
+          { "t": "char", "ch": "天", "cx": 80, "cy": 40, "em": 32, "color": "#c9c9c9", "opacity": 0.35 },
+          { "t": "text", "str": "chun", "cx": 40, "cy": 18, "em": 6, "color": "#4a4a4a", "opacity": 1 },
+          { "t": "strokePath", "d": "M 100 800 L 800 800", "x": 20, "y": 20, "cell": 40, "pct": 0.8, "color": "#d43535", "opacity": 1, "strokeOnly": false, "sw": 0.12 },
+          { "t": "strokePath", "d": "M 100 400 Q 400 900 900 400", "x": 20, "y": 20, "cell": 40, "pct": 0.8, "color": "#d9d9d9", "opacity": 1, "strokeOnly": true, "sw": 0.12 },
+          { "t": "circle", "cx": 30, "cy": 30, "r": 1.2, "color": "#d43535", "opacity": 1 }
+        ],
+        [{ "t": "char", "ch": "天", "cx": 40, "cy": 40, "em": 32, "color": "#c9c9c9", "opacity": 0.35 }]
+      ]
+    }"##;
+
+    #[test]
+    fn frontend_payload_deserializes() {
+        let p: Payload = serde_json::from_str(FRONTEND_JSON).expect("前端报文必须能反序列化");
+        assert_eq!(p.path, "字帖_春天.pdf");
+        assert_eq!(p.width_mm, 210.0);
+        assert_eq!(p.height_mm, 297.0);
+        assert_eq!(p.pages.len(), 2, "应解析出 2 页");
+        assert_eq!(p.pages[0].len(), 8, "第一页 8 条指令");
+        assert_eq!(p.pages[1].len(), 1, "第二页 1 条指令");
+    }
+
+    #[test]
+    fn render_pdf_produces_valid_pdf() {
+        let p: Payload = serde_json::from_str(FRONTEND_JSON).unwrap();
+        let bytes = render_pdf(&p).expect("渲染 PDF 不应失败");
+        assert!(bytes.starts_with(b"%PDF-1."), "缺少 %PDF 文件头");
+        let text = String::from_utf8_lossy(&bytes);
+        assert!(text.contains("/Type /Catalog"), "缺少文档目录对象");
+        assert_eq!(text.matches("/Type /Page ").count(), 2, "应含 2 个页面对象");
+        // 内容流必须是合法的 stream 对象（曾因缺 /Length + stream 包裹导致整页空白）
+        assert!(text.contains("<< /Length "), "内容流缺少 /Length 字典");
+        assert_eq!(text.matches("\nstream\n").count(), 2, "应有 2 个内容流");
+        assert_eq!(text.matches("\nendstream\n").count(), 2, "应有 2 个 endstream");
+        assert!(text.contains(" S "), "内容流中缺少绘制指令");
+        assert!(text.trim_end().ends_with("%%EOF"), "缺少 %%EOF 结束标记");
+        assert!(bytes.len() > 1000, "PDF 体积异常：{} 字节", bytes.len());
+    }
+
+    #[test]
+    fn empty_pages_is_rejected() {
+        let json = r##"{ "path": "", "widthMm": 210.0, "heightMm": 297.0, "pages": [] }"##;
+        let p: Payload = serde_json::from_str(json).unwrap();
+        assert!(render_pdf(&p).is_err(), "空内容应报错而非生成空文件");
+    }
+
+    /// 端到端样本：渲染「前端真实生成」的报文（由 buildLayout + buildPdfPayload 产出）。
+    /// 运行前先生成样本：`bash scripts/gen-sample.sh`
+    /// 执行：`cargo test --lib -- --ignored --nocapture`
+    #[test]
+    #[ignore = "需要先由 node 生成 .tmp/payload-*.json"]
+    fn render_frontend_samples() {
+        let base = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("..");
+        for kind in ["chars", "strokes"] {
+            let src = base.join(format!(".tmp/payload-{kind}.json"));
+            assert!(
+                src.exists(),
+                "缺少样本报文 {}，请先运行 scripts/gen-sample.sh",
+                src.display()
+            );
+            let text = std::fs::read_to_string(&src).unwrap();
+            let payload: Payload = serde_json::from_str(&text)
+                .unwrap_or_else(|e| panic!("前端样本 {kind} 反序列化失败：{e}"));
+            let bytes = render_pdf(&payload)
+                .unwrap_or_else(|e| panic!("前端样本 {kind} 渲染失败：{e}"));
+            let out = base.join(format!(".tmp/sample-{kind}.pdf"));
+            std::fs::write(&out, &bytes).unwrap();
+            println!(
+                "OK  {kind}: {} 页 → {}（{} 字节）",
+                payload.pages.len(),
+                out.display(),
+                bytes.len()
+            );
+        }
+    }
 }
