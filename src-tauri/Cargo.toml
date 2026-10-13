@@ -1,0 +1,32 @@
+[package]
+name = "copybook"
+version = "0.1.0"
+description = "字帖生成器 Copybook - 本地优先的汉字练习字帖生成工具"
+authors = ["xiaomingzong"]
+edition = "2021"
+
+[lib]
+name = "copybook_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+# 同上：build-dependencies 与 dependencies 的 feature 独立解析，需各自启用
+indexmap = { version = "1.9.3", features = ["std"] }
+
+[dependencies]
+tauri = { version = "2", features = [] }
+tauri-plugin-dialog = "2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+ttf-parser = "0.25"
+# 兼容性固定：Rust 1.97+ 下 indexmap 1.9.3 的 build 脚本 std 探测会失败，
+# 显式启用 std feature 绕过探测（schemars 0.8.x 依赖 indexmap 1.x）
+indexmap = { version = "1.9.3", features = ["std"] }
+
+[profile.release]
+codegen-units = 1
+lto = true
+opt-level = "s"
+panic = "abort"
+strip = true
