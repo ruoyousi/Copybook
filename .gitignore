@@ -5,3 +5,6 @@ src-tauri/gen/
 .tmp/
 .workbuddy/
 *.log
+
+# 构建输出（build.bat 产物）
+out/
