@@ -13,6 +13,8 @@ import Slider from "./components/ui/Slider.vue";
 import Switch from "./components/ui/Switch.vue";
 import Input from "./components/ui/Input.vue";
 import Tabs from "./components/ui/Tabs.vue";
+import PoetryPicker from "./components/PoetryPicker.vue";
+import type { Poem } from "./lib/poetry";
 
 const STORAGE_KEY = "copybook-config-v1";
 
@@ -22,6 +24,8 @@ const svgs = ref<string[]>([]);
 const building = ref(false);
 const message = ref("");
 const missingStrokes = ref<string[]>([]);
+/** 诗词选择对话框 */
+const pickerOpen = ref(false);
 
 function loadConfig(): Config {
   const cfg: Config = { ...DEFAULT_CONFIG };
@@ -164,6 +168,11 @@ function clearInput() {
   cfg.value.input = "";
 }
 
+/** 选中诗词后填入字帖内容（正文按句换行；渲染时自动过滤标点并去重取前 50 字） */
+function pickPoem(p: Poem) {
+  cfg.value.input = p.content.join("\n");
+}
+
 /* 数字输入框（空 = 自动） */
 const colsText = computed({
   get: () => (cfg.value.cols > 0 ? String(cfg.value.cols) : ""),
@@ -199,7 +208,10 @@ const marginText = computed({
       <!-- 字帖内容 -->
       <div class="flex flex-col gap-1.5">
         <div class="flex items-center justify-between">
-          <Label>字帖内容</Label>
+          <div class="flex items-center gap-2">
+            <Label>字帖内容</Label>
+            <Button variant="outline" size="sm" @click="pickerOpen = true">选择 ...</Button>
+          </div>
           <div class="flex items-center gap-2">
             <span class="text-xs text-muted-foreground">{{ charCount }}/50 字</span>
             <Button variant="outline" size="sm" @click="clearInput">清空</Button>
@@ -380,4 +392,6 @@ const marginText = computed({
       </div>
     </main>
   </div>
+
+  <PoetryPicker v-model="pickerOpen" @select="pickPoem" />
 </template>
