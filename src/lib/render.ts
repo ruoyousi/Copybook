@@ -1,12 +1,15 @@
 import { strokeName } from "./strokeNames";
 import { NAME_STRIP, PAGE_H, PAGE_W, PINYIN_STRIP, type Layout } from "./layout";
-import type { CellContent, Config } from "./types";
+import { fontDef, type CellContent, type Config } from "./types";
 
 /** hanzi-writer 数据视口与字形区高度 */
 export const HANZI_VIEW = 1024;
 export const GLYPH_H = 900;
 
-export const KAITI_STACK = "'KaiTi','STKaiti','AR PL UKai CN','Noto Serif CJK SC',serif";
+/** 正文字体栈：按 cfg.fontFamily 取白名单映射，回退楷体 */
+export function fontStack(key: string): string {
+  return fontDef(key).stack;
+}
 
 export interface GlyphMap {
   s: number;
@@ -105,13 +108,14 @@ function cellSvg(cell: CellContent, cfg: Config, x: number, y: number, c: number
   let out = "";
   const g = glyphMap(x, y, c, cfg.fontSizePct);
   const numSize = Math.max(1.6, c * 0.16);
+  const font = fontStack(cfg.fontFamily);
 
   if (cell.kind === "demo" || cell.kind === "trace") {
-    // 示范/描红字用系统楷体渲染（覆盖全部汉字，与打印一致）
+    // 示范/描红字用所选系统字体渲染（覆盖全部汉字，与打印一致）
     const fill = cell.kind === "demo" ? esc(cfg.demoColor) : esc(cfg.traceColor);
     const op = cell.kind === "demo" ? 1 : cfg.traceOpacity;
     const fs = c * cfg.fontSizePct;
-    out += `<text x="${f(x + c / 2)}" y="${f(y + c / 2)}" font-size="${f(fs)}" fill="${fill}" fill-opacity="${op}" text-anchor="middle" dominant-baseline="central" font-family="${KAITI_STACK}">${esc(cell.char)}</text>`;
+    out += `<text x="${f(x + c / 2)}" y="${f(y + c / 2)}" font-size="${f(fs)}" fill="${fill}" fill-opacity="${op}" text-anchor="middle" dominant-baseline="central" font-family="${font}">${esc(cell.char)}</text>`;
   } else if (cell.kind === "step") {
     // 已完成笔画淡显，当前笔画用笔顺色，未写笔画显示浅色轮廓
     for (let i = 0; i < cell.strokes.length; i++) {
@@ -141,13 +145,13 @@ function cellSvg(cell: CellContent, cfg: Config, x: number, y: number, c: number
   if (cfg.showPinyin && cell.kind !== "empty") {
     const py = cell.kind === "step" || "pinyin" in cell ? cell.pinyin : "";
     if (py) {
-      out += `<text x="${f(x + c / 2)}" y="${f(y - PINYIN_STRIP + 3.4)}" font-size="${f(Math.min(3.2, c * 0.24))}" fill="#4a4a4a" text-anchor="middle" font-family="${KAITI_STACK}">${esc(py)}</text>`;
+      out += `<text x="${f(x + c / 2)}" y="${f(y - PINYIN_STRIP + 3.4)}" font-size="${f(Math.min(3.2, c * 0.24))}" fill="#4a4a4a" text-anchor="middle" font-family="${font}">${esc(py)}</text>`;
     }
   }
   // 笔画名称条
   if (cfg.showStrokeName && cell.kind === "step") {
     const name = cell.names?.[cell.step] ?? strokeName(cell.medians[cell.step] ?? []);
-    out += `<text x="${f(x + c / 2)}" y="${f(y + c + NAME_STRIP - 0.8)}" font-size="${f(Math.min(2.8, c * 0.2))}" fill="#666666" text-anchor="middle" font-family="${KAITI_STACK}">${esc(name)}</text>`;
+    out += `<text x="${f(x + c / 2)}" y="${f(y + c + NAME_STRIP - 0.8)}" font-size="${f(Math.min(2.8, c * 0.2))}" fill="#666666" text-anchor="middle" font-family="${font}">${esc(name)}</text>`;
   }
   return out;
 }

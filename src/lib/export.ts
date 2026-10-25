@@ -1,8 +1,9 @@
 /**
  * PDF 导出：把布局转换为绘图指令（坐标单位 mm，页面左上角为原点，y 向下），
- * 交由 Rust 端渲染为矢量 PDF。字形文本由 Rust 用本机楷体轮廓绘制。
+ * 交由 Rust 端渲染为矢量 PDF。字形文本由 Rust 用所选系统字体轮廓绘制。
  */
 import type { Config, Page } from "./types";
+import { fontDef } from "./types";
 import type { Layout } from "./layout";
 import { NAME_STRIP, PAGE_H, PAGE_W, PINYIN_STRIP } from "./layout";
 import { glyphMap } from "./render";
@@ -41,6 +42,8 @@ export interface PdfPayload {
   pages: PdfOp[][];
   widthMm: number;
   heightMm: number;
+  /** 正文字体文件名（Windows\Fonts 下），Rust 据此优先加载，缺字时逐字回退 */
+  fontFile: string;
 }
 
 const r3 = (n: number) => Math.round(n * 1000) / 1000;
@@ -178,5 +181,6 @@ export function buildPdfPayload(pages: Page[], cfg: Config, layout: Layout, path
     pages: pages.map((p) => pageToOps(p, cfg, layout)),
     widthMm: PAGE_W,
     heightMm: PAGE_H,
+    fontFile: fontDef(cfg.fontFamily).file,
   };
 }

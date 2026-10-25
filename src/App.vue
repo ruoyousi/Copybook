@@ -3,7 +3,7 @@ import { computed, onMounted, ref, watch } from "vue";
 import { buildLayout, type Layout } from "./lib/layout";
 import { renderPageSvg } from "./lib/render";
 import { buildPdfPayload } from "./lib/export";
-import { extractChars, DEFAULT_CONFIG, type Config, type GridType } from "./lib/types";
+import { extractChars, DEFAULT_CONFIG, FONTS, type Config, type GridType } from "./lib/types";
 import { getStrokeData } from "./lib/strokes";
 import { isTauri, invoke } from "./lib/tauri";
 import Button from "./components/ui/Button.vue";
@@ -269,6 +269,16 @@ const marginText = computed({
 
       <!-- 样式 -->
       <div class="flex flex-col gap-3 border-t pt-3">
+        <div class="flex flex-col gap-1.5">
+          <Label>字体</Label>
+          <select
+            v-model="cfg.fontFamily"
+            class="flex h-9 w-full rounded-md border border-input bg-transparent px-3 py-1 text-sm shadow-sm transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+          >
+            <option v-for="f in FONTS" :key="f.key" :value="f.key">{{ f.label }}</option>
+          </select>
+        </div>
+
         <div class="flex flex-col gap-1.5">
           <div class="flex justify-between">
             <Label>字体大小</Label>

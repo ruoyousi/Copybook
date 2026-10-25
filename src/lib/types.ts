@@ -6,6 +6,37 @@ export type GridType = "tian" | "mi" | "fang" | "kong";
 /** 生成模式：汉字贴 / 汉字笔顺贴 */
 export type Mode = "chars" | "strokes";
 
+/**
+ * 系统字体白名单（最小版：固定映射，不枚举用户字体目录）。
+ * - label：下拉框显示名
+ * - file：Windows\Fonts 下的字体文件名（PDF 导出端 Rust 据此读轮廓）
+ * - stack：SVG 预览的 CSS font-family（中文系统名优先，英文名 + serif 兜底）
+ */
+export interface FontDef {
+  key: string;
+  label: string;
+  file: string;
+  stack: string;
+}
+
+export const FONTS: FontDef[] = [
+  { key: "kaiti", label: "楷体", file: "simkai.ttf", stack: "'楷体','KaiTi','STKaiti',serif" },
+  { key: "stkaiti", label: "华文楷体", file: "STKAITI.TTF", stack: "'华文楷体','STKaiti',serif" },
+  { key: "xingkai", label: "华文行楷", file: "STXINGKA.TTF", stack: "'华文行楷','STXingka',serif" },
+  { key: "fangsong", label: "仿宋", file: "simfang.ttf", stack: "'仿宋','FangSong',serif" },
+  { key: "heiti", label: "黑体", file: "simhei.ttf", stack: "'黑体','SimHei',serif" },
+  { key: "songti", label: "宋体", file: "simsun.ttc", stack: "'宋体','SimSun',serif" },
+  { key: "yahei", label: "微软雅黑", file: "msyh.ttc", stack: "'微软雅黑','Microsoft YaHei',serif" },
+  { key: "lisu", label: "隶书", file: "SIMLI.TTF", stack: "'隶书','LiSu',serif" },
+  { key: "youyuan", label: "幼圆", file: "SIMYOU.TTF", stack: "'幼圆','YouYuan',serif" },
+  { key: "shuti", label: "方正舒体", file: "FZSTK.TTF", stack: "'方正舒体','FZShuTi',serif" },
+];
+
+/** 按 key 取字体定义，找不到时回退楷体 */
+export function fontDef(key: string): FontDef {
+  return FONTS.find((f) => f.key === key) ?? FONTS[0];
+}
+
 export interface Config {
   mode: Mode;
   /** 输入的汉字串（原始，渲染前过滤） */
@@ -18,6 +49,8 @@ export interface Config {
   fontSizePct: number;
   /** 格子大小（毫米） */
   cellSizeMm: number;
+  /** 正文字体（FONTS 白名单 key，默认楷体） */
+  fontFamily: string;
   gridType: GridType;
   /** 格线颜色 */
   gridColor: string;
@@ -59,6 +92,7 @@ export const DEFAULT_CONFIG: Config = {
   showPinyin: false,
   fontSizePct: 0.82,
   cellSizeMm: 14,
+  fontFamily: "kaiti",
   gridType: "tian",
   gridColor: "#e05a5a",
   traceColor: "#c9c9c9",

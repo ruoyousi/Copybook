@@ -27,6 +27,9 @@ pub struct Payload {
     pub pages: Vec<Vec<Op>>,
     pub width_mm: f32,
     pub height_mm: f32,
+    /// 正文字体文件名（Windows\Fonts 下）；None 时用默认楷体优先链
+    #[serde(default)]
+    pub font_file: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -150,7 +153,7 @@ impl OutlineBuilder for Sink {
     }
 }
 
-/// 系统字体集合：楷体优先，逐字回退
+/// 系统字体集合：用户首选字体优先，楷体链兜底，逐字回退
 struct FontSet {
     datas: Vec<Vec<u8>>,
     /// 主字体度量（归一化）：ascender 与 descender 比例
@@ -158,19 +161,33 @@ struct FontSet {
     desc: f32,
 }
 
-fn font_candidates() -> Vec<PathBuf> {
+/// 字体候选列表：preferred（白名单文件名）排最前，后接楷体/雅黑/宋体/黑体兜底链。
+/// preferred 只接受纯文件名（拒绝路径分隔符与 ".."，防目录穿越），
+/// 且必须是已知字体扩展名；不合法则忽略。
+fn font_candidates(preferred: Option<&str>) -> Vec<PathBuf> {
     let win = std::env::var("WINDIR").unwrap_or_else(|_| "C:\\Windows".into());
-    ["simkai.ttf", "STKAITI.TTF", "msyh.ttc", "simsun.ttc", "simhei.ttf"]
-        .iter()
-        .map(|f| PathBuf::from(&win).join("Fonts").join(f))
-        .collect()
+    let fonts_dir = PathBuf::from(&win).join("Fonts");
+    let mut out: Vec<PathBuf> = Vec::new();
+    if let Some(f) = preferred {
+        let fname = f.rsplit(['\\', '/']).next().unwrap_or("");
+        let ext_ok = ["ttf", "ttc", "otf"].iter().any(|e| {
+            fname.to_lowercase().ends_with(&format!(".{}", e))
+        });
+        if !fname.is_empty() && !fname.contains("..") && ext_ok {
+            out.push(fonts_dir.join(fname));
+        }
+    }
+    for f in ["simkai.ttf", "STKAITI.TTF", "msyh.ttc", "simsun.ttc", "simhei.ttf"] {
+        out.push(fonts_dir.join(f));
+    }
+    out
 }
 
 impl FontSet {
-    fn load() -> Result<Self, String> {
+    fn load(preferred: Option<&str>) -> Result<Self, String> {
         let mut datas = Vec::new();
         let mut primary_metrics: Option<(f32, f32)> = None;
-        for path in font_candidates() {
+        for path in font_candidates(preferred) {
             if let Ok(data) = std::fs::read(&path) {
                 if let Ok(face) = Face::parse(&data, 0) {
                     let upem = if face.units_per_em() == 0 { 1000.0 } else { face.units_per_em() as f32 };
@@ -319,7 +336,7 @@ pub fn render_pdf(payload: &Payload) -> Result<Vec<u8>, String> {
     if payload.pages.is_empty() {
         return Err("字帖内容为空，无法导出".into());
     }
-    let fonts = FontSet::load()?;
+    let fonts = FontSet::load(payload.font_file.as_deref())?;
     let w_pt = payload.width_mm * PT_PER_MM;
     let h_pt = payload.height_mm * PT_PER_MM;
 
@@ -738,6 +755,69 @@ mod tests {
         let json = r##"{ "path": "", "widthMm": 210.0, "heightMm": 297.0, "pages": [] }"##;
         let p: Payload = serde_json::from_str(json).unwrap();
         assert!(render_pdf(&p).is_err(), "空内容应报错而非生成空文件");
+    }
+
+    #[test]
+    fn font_candidates_ordering_and_safety() {
+        // None → 默认楷体链打头
+        let c = font_candidates(None);
+        assert!(c[0].ends_with("simkai.ttf"), "默认首选应为楷体");
+        // 合法文件名 → 排最前，后接兜底链
+        let c = font_candidates(Some("simhei.ttf"));
+        assert!(c[0].ends_with("simhei.ttf"), "用户字体应排首选");
+        assert!(c.len() > 1 && c[1].ends_with("simkai.ttf"), "兜底链应保留");
+        // 路径穿越/目录成分 → 只取文件名部分，绝不拼出 Fonts 之外的路径
+        for bad in [
+            "..\\..\\windows\\system32\\evil.ttf",
+            "C:/evil/x.ttf",
+            "/etc/passwd.ttf",
+            "..\\evil.ttf",
+        ] {
+            let c = font_candidates(Some(bad));
+            let first = c[0].to_string_lossy().to_lowercase();
+            assert!(
+                first.contains("fonts") && !first.contains("system32") && !first.contains("/etc/"),
+                "疑似路径穿越：{bad} → {first}"
+            );
+        }
+        // 非字体扩展名 → 忽略
+        let c = font_candidates(Some("evil.exe"));
+        assert!(c[0].ends_with("simkai.ttf"), "非字体文件应被忽略");
+    }
+
+    /// 字体切换样本：由 `node .tmp/gen-payload.cjs chars <fontKey>` 生成，
+    /// 验证 fontFile 参数贯穿前后端并产出可渲染 PDF。
+    /// 生成 + 执行：
+    ///   ./node_modules/.bin/esbuild .tmp/gen-payload.ts --bundle --platform=node --format=cjs --outfile=.tmp/gen-payload.cjs
+    ///   for k in kaiti heiti fangsong; do node .tmp/gen-payload.cjs chars $k > .tmp/payload-font-$k.json; done
+    ///   cargo test --lib -- --ignored --nocapture render_font_samples
+    #[test]
+    #[ignore = "需要先由 node 生成 .tmp/payload-font-*.json"]
+    fn render_font_samples() {
+        let base = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("..");
+        for key in ["kaiti", "heiti", "fangsong"] {
+            let src = base.join(format!(".tmp/payload-font-{key}.json"));
+            assert!(src.exists(), "缺少样本 {}", src.display());
+            let text = std::fs::read_to_string(&src).unwrap();
+            let payload: Payload = serde_json::from_str(&text)
+                .unwrap_or_else(|e| panic!("字体样本 {key} 反序列化失败：{e}"));
+            let expect = match key {
+                "kaiti" => "simkai.ttf",
+                "heiti" => "simhei.ttf",
+                "fangsong" => "simfang.ttf",
+                _ => panic!("未知字体 key"),
+            };
+            assert_eq!(
+                payload.font_file.as_deref(),
+                Some(expect),
+                "报文里的 fontFile 与预期不一致"
+            );
+            let bytes = render_pdf(&payload)
+                .unwrap_or_else(|e| panic!("字体样本 {key} 渲染失败：{e}"));
+            let out = base.join(format!(".tmp/sample-font-{key}.pdf"));
+            std::fs::write(&out, &bytes).unwrap();
+            println!("OK  font={key}: → {}（{} 字节）", out.display(), bytes.len());
+        }
     }
 
     /// 端到端样本：渲染「前端真实生成」的报文（由 buildLayout + buildPdfPayload 产出）。
