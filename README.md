@@ -113,3 +113,10 @@ scripts/              数据构建与 QA 脚本
 - 笔画名称依赖内置标注 + 几何消歧，生僻字（2761 字）为启发式结果，个别名称可能不精确
 - 笔顺数据覆盖 9574 个常用字（hanzi-writer 数据集范围），数据集外的字自动退化为描红样式
 - PDF 导出使用 Windows 系统字体（楷体优先），仅支持 Windows
+
+## 许可证
+
+本项目代码采用 [MIT](./LICENSE) 许可证。
+
+内置笔顺数据来自 hanzi-writer-data（源自 Make Me a Hanzi 项目），遵循 ARPHIC 公开许可，许可全文见 [src-tauri/resources/HANZI-DATA-LICENSE.txt](./src-tauri/resources/HANZI-DATA-LICENSE.txt)。
+
