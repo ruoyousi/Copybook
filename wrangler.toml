@@ -1,0 +1,14 @@
+# Copybook 字帖生成器 —— 静态站点（Vite 构建产物）Cloudflare Workers 部署配置
+# 部署：在项目根目录执行
+#   $env:CLOUDFLARE_API_TOKEN = "<token>"; $env:CLOUDFLARE_ACCOUNT_ID = "<account_id>"
+#   npx wrangler deploy
+name = "copybook"
+compatibility_date = "2025-12-01"
+workers_dev = true
+
+routes = [
+  { pattern = "copy-book.cd-ii.com", custom_domain = true }
+]
+
+[assets]
+directory = "./dist"

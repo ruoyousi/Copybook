@@ -3,6 +3,8 @@
 本地优先的汉字练习字帖生成桌面工具，面向小学生、家长、语文老师和书法练习者。
 基于 **Tauri 2 + Vue 3 + TypeScript + Tailwind CSS（shadcn 风格组件）+ Rust** 构建，完全离线可用。
 
+在线版（网页）：<https://copy-book.cd-ii.com>
+
 ![预览](docs/preview.png)
 
 ## 功能
@@ -107,6 +109,71 @@ src-tauri/
   resources/hanzi-data.json  内置数据（轮廓+中线+名称）
 scripts/              数据构建与 QA 脚本
 ```
+
+## 在线部署（Cloudflare Workers）
+
+线上地址：<https://copy-book.cd-ii.com>（备用 <https://copybook.yxming99.workers.dev>）
+
+网页版发布 `pnpm build`（或 `npm run build`）产出的 `dist/`，以 Cloudflare Workers「静态资源」托管，自定义域由 Workers 自动创建 DNS 记录并签发证书。**不要用 Cloudflare Pages 的自定义域**：Pages 需要 Zone.DNS 编辑权限（普通 wrangler OAuth 令牌没有），且同一域名若已挂在 Pages 项目上，Worker 侧不会再生成 DNS。
+
+### 部署配置
+
+项目根目录 `wrangler.toml`：
+
+```toml
+name = "copybook"
+compatibility_date = "2025-12-01"
+workers_dev = true
+
+routes = [
+  { pattern = "copy-book.cd-ii.com", custom_domain = true }
+]
+
+[assets]
+directory = "./dist"
+```
+
+两个注意点：
+
+- `routes` 必须写在 `[assets]` 之前，否则会被 TOML 归入 assets 字段并报 `Unexpected fields`；
+- 纯静态资源 Worker 不要再写 `main` 入口，只声明 `[assets]`。
+
+### 部署步骤
+
+```bash
+# 1. 构建前端产物（网页版不需要 Tauri 打包）
+npm install          # 本仓库固定的包管理器见 package-lock.json
+npm run build        # 产物输出到 dist/
+
+# 2. 认证（二选一）
+npx wrangler login   # 浏览器 OAuth 授权
+```
+
+```powershell
+# 或者用环境变量（PowerShell）
+$env:CLOUDFLARE_API_TOKEN  = "<Cloudflare API token>"
+$env:CLOUDFLARE_ACCOUNT_ID = "<account id>"
+```
+
+```bash
+# 3. 部署（在项目根目录执行）
+npx wrangler deploy
+```
+
+部署成功会输出 `https://copybook.yxming99.workers.dev` 与 `copy-book.cd-ii.com (custom domain)`。
+
+### 部署后核对
+
+```powershell
+Resolve-DnsName copy-book.cd-ii.com -Server 1.1.1.1    # 返回 Cloudflare 代理 A 记录
+curl.exe -I https://copy-book.cd-ii.com/                # 200 text/html
+curl.exe -I https://copy-book.cd-ii.com/assets/index-<hash>.js  # 200 text/javascript
+```
+
+- `/index.html` 会 307 跳转到 `/`，属 Workers 静态资源的正常行为；
+- 自定义域刚生效时首次访问可能返回 500，重试即 200（证书 / DNS 传播的瞬时状态）；
+- 构建产物文件名带内容 hash，每次重新构建后文件名会变化，属正常；
+- 网页版与桌面端共用同一套前端代码，笔顺与字形预览可直接在浏览器渲染；**依赖 Tauri 后端的部分（PDF 导出走 Rust `src/pdf.rs`、字体列表读取系统字体）在网页版不可用**，网页版请用「打印」经由浏览器打印生成 PDF。
 
 ## 已知限制
 
